@@ -518,6 +518,16 @@ recommended choice for remote connections; `sse` is kept for older clients.
 > on your account. Only bind to a non-loopback address (e.g. `0.0.0.0`) if you
 > place an authenticating reverse proxy or tunnel in front of it.
 
+### Hosted connector for the Claude phone app
+
+To use WhatsApp from the Claude mobile app, run the connector on an
+always-online host and add it to Claude as a custom connector. The
+`Dockerfile` runs the bridge and the MCP server in one container, and
+`remote_server.py` serves MCP only at a secret `/mcp/<secret>` address. Set
+`WHATSAPP_PHONE` to link by pairing code instead of a QR code, because a phone
+can't scan its own screen. For phone-only setup on Railway, see
+[docs/railway-phone-setup.md](docs/railway-phone-setup.md).
+
 ### Bridge authentication and media paths
 
 The bridge requires bearer-token authentication for every `/api/*` request and

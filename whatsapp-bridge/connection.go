@@ -47,7 +47,17 @@ type connectionManager struct {
 	qrChannel      func(context.Context) (<-chan whatsmeow.QRChannelItem, error)
 	preparePairing func()
 	renderQR       func(string)
+	// pairPhone, when set, asks WhatsApp for a "Link with phone number instead"
+	// code once per linking attempt (see phone_pairing.go). Headless hosts need
+	// it: a QR code in a log can't be scanned with the phone that shows it.
+	pairPhone        func(context.Context)
+	phonePairRetries int
 }
+
+// maxPhonePairRetries bounds automatic phone-number linking attempts. Each one
+// lasts about 160 seconds, so an unattended bridge offers codes for roughly
+// half an hour before it waits for a restart instead of asking forever.
+const maxPhonePairRetries = 10
 
 func newConnectionManager(paired bool) *connectionManager {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -98,6 +108,7 @@ func (c *connectionManager) handleEvent(evt interface{}) {
 	switch v := evt.(type) {
 	case *events.Connected:
 		c.status.Paired = true
+		c.phonePairRetries = 0
 		c.setLocked("connected", "Connected to WhatsApp.", "")
 	case *events.KeepAliveTimeout:
 		if c.status.Connected && time.Since(v.LastSuccess) > whatsmeow.KeepAliveMaxFailTime {
@@ -181,6 +192,7 @@ func (c *connectionManager) attempt(paired bool) {
 		return
 	}
 
+	phoneCodeRequested := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -202,6 +214,12 @@ func (c *connectionManager) attempt(paired bool) {
 				c.mu.Unlock()
 				if c.renderQR != nil {
 					c.renderQR(item.Code)
+				}
+				// whatsmeow wants the first QR event before PairPhone, and one
+				// code stays valid for the whole socket, so ask once per attempt.
+				if c.pairPhone != nil && !phoneCodeRequested {
+					phoneCodeRequested = true
+					go c.pairPhone(ctx)
 				}
 			case "success":
 				c.mu.Lock()
@@ -260,6 +278,10 @@ func (c *connectionManager) start() {
 			case <-ticker.C:
 				c.mu.Lock()
 				retry := c.status.Paired && (c.status.State == "disconnected" || c.status.State == "error") && !time.Now().Before(c.nextRetry)
+				if !retry && c.shouldRetryPhonePairingLocked(time.Now()) {
+					c.phonePairRetries++
+					retry = true
+				}
 				c.mu.Unlock()
 				if retry {
 					c.reconnect()
@@ -268,6 +290,29 @@ func (c *connectionManager) start() {
 		}
 	}()
 }
+
+// shouldRetryPhonePairingLocked reports whether an unpaired bridge with phone
+// linking enabled should start another linking attempt (and so print a fresh
+// code). Callers must hold c.mu.
+func (c *connectionManager) shouldRetryPhonePairingLocked(now time.Time) bool {
+	if c.pairPhone == nil || c.status.Paired || c.active || c.stopped || now.Before(c.nextRetry) {
+		return false
+	}
+	switch c.status.State {
+	case "logged_out", "error", "disconnected":
+	default:
+		return false
+	}
+	if c.phonePairRetries >= maxPhonePairRetries {
+		if c.phonePairRetries == maxPhonePairRetries {
+			c.phonePairRetries++ // print the notice only once
+			fmt.Println("PAIRING PAUSED: no phone was linked. Restart the service to get new pairing codes.")
+		}
+		return false
+	}
+	return true
+}
+
 func (c *connectionManager) close() {
 	c.mu.Lock()
 	c.stopped = true

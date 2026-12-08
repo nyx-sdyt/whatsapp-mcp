@@ -102,6 +102,12 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_TRANSCRIPTION_MODEL` | unset | Required model ID for the HTTP provider (e.g. `parakeet`) |
 | `WHATSAPP_TRANSCRIPTION_LANGUAGE` | `auto` | HTTP provider language; `auto` omits the language field |
 | `WHATSAPP_TRANSCRIPTION_API_KEY` | unset | Optional bearer token for the HTTP provider |
+| `WHATSAPP_PHONE` | unset | Number (country code + digits) to link by pairing code instead of QR; the bridge prints `PAIRING CODE: XXXX-XXXX` and a fresh one per attempt, up to 10 per start |
+| `WHATSAPP_LOG_LEVEL` | `DEBUG` | Bridge client log level: `DEBUG`, `INFO`, `WARN`, `ERROR` (`deploy/start.sh` uses `INFO`) |
+| `WHATSAPP_LOG_MESSAGE_TEXT` | `true` | Whether the bridge echoes message text to its logs (`deploy/start.sh` uses `false`) |
+| `PORT` | `8000` (`8080` in the Docker image) | Port for `remote_server.py`, the hosted connector entry point (falls back to `WHATSAPP_MCP_PORT`) |
+| `MCP_SECRET` | generated, stored as `.mcp-secret` next to `WHATSMEOW_DB_PATH` | Secret path segment: `remote_server.py` serves MCP only at `/mcp/<secret>` |
+| `PUBLIC_DOMAIN` | `RAILWAY_PUBLIC_DOMAIN` | Domain `remote_server.py` uses to print the full `CONNECTOR URL` |
 
 When adding a new env var: document it here, in `README.md`, and in `.env.example`.
 
