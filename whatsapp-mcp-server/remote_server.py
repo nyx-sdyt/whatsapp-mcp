@@ -87,7 +87,42 @@ def build_app(secret: str):
     # would reject the Host header of the public domain. The secret path is the
     # access control here.
     server.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
-    return server.streamable_http_app()
+    return RequestLog(server.streamable_http_app(), secret)
+
+
+class RequestLog:
+    """Log one line per HTTP request, with the secret masked.
+
+    Connecting a custom connector fails with opaque messages; these lines show
+    which paths the client tried and what each got back.
+    """
+
+    def __init__(self, app, secret: str):
+        self.app = app
+        self.secret = secret
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        status = {"code": None}
+
+        async def capture(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, capture)
+        finally:
+            path = scope.get("path", "").replace(self.secret, "<secret>")
+            headers = dict(scope.get("headers") or [])
+            agent = headers.get(b"user-agent", b"-").decode("latin-1")[:60]
+            auth = "yes" if b"authorization" in headers else "no"
+            print(
+                f"HTTP {scope.get('method')} {path} -> {status['code']} (auth header: {auth}, agent: {agent})",
+                flush=True,
+            )
 
 
 def announce(secret: str) -> None:
